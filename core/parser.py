@@ -1,46 +1,76 @@
 from playwright.async_api import async_playwright
-from config.settings import settings
-from config.logger_config import logger
 
-async def parse_trains():
-    """ Parce trains from RW.BY """
+from config.logger_config import logger
+from config.settings import settings
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+async def parse_trains(custom_url: str = None) -> list | None:
+    """Parse trains from RW.BY (can accept custom URL)"""
+
     logger.info("Starting parsing trains")
+
+    url = custom_url or settings.RWBY_URL
+
     async with async_playwright() as p:
         browser = await p.chromium.launch(headless=True)
         page = await browser.new_page()
 
         try:
-            logger.info("chromium starting")
-            await page.goto(settings.RWBY_URL, timeout=settings.RWBY_TIMEOUT)
-
-            logger.info("wait for page to load")
+            logger.info(f"Открываем страницу: {url}")
+            await page.goto(url, timeout=settings.RWBY_TIMEOUT)
             await page.wait_for_load_state("networkidle")
-
-            logger.info("wait for selector to load")
             await page.wait_for_selector(".sch-table__row", timeout=100000)
 
             trains = []
             all_rows = await page.query_selector_all(".sch-table__row")
 
-            logger.info("trains loading")
             for row in all_rows[1:]:
-                btn_wrap = await row.query_selector(".sch-table__btn-wrap")
-                train_route = await row.query_selector(".train-route")
-                train_route_text = await train_route.inner_text() if train_route else None
+                train_route_el = await row.query_selector(".train-route")
+                train_from_time_el = await row.query_selector(".train-from-time")
 
-                train_from_time = await row.query_selector(".train-from-time")
-                train_from_time_text = await train_from_time.inner_text() if train_from_time else None
+                train_route = (
+                    await train_route_el.inner_text()
+                    if train_route_el
+                    else "Неизвестно"
+                )
+                train_time = (
+                    await train_from_time_el.inner_text()
+                    if train_from_time_el
+                    else "Неизвестно"
+                )
 
-                train = {
-                    "has_tickets": await btn_wrap.is_visible() if btn_wrap else False,
-                    "train_route": train_route_text.replace('\xa0', ' '),
-                    "train_from_time": train_from_time_text,
-                }
-                trains.append(train)
+                html = await row.inner_html()
+                has_platskart = "Плацкарт" in html and not any(
+                    word in html for word in ["Нет мест", "0 мест"]
+                )
+
+                trains.append(
+                    {
+                        "train_route": train_route.replace("\xa0", " "),
+                        "train_from_time": train_time,
+                        "has_platskart": has_platskart,
+                    }
+                )
 
             return trains
-        except Exception as e:
-            logger.error(e)
 
+        except Exception as e:
+            logger.error(f"Ошибка при парсинге: {e}")
+            return None
         finally:
             await browser.close()
