@@ -1,22 +1,6 @@
 from playwright.async_api import async_playwright
-
 from config.logger_config import logger
 from config.settings import settings
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
 
 
 async def parse_trains(custom_url: str = None) -> list | None:
